@@ -20,8 +20,8 @@
   #btnLoc { background: #ffbf2e; color: #1a1400; border: none; border-radius: 8px; padding: 0 14px; font-weight: 700; font-size: 14px; cursor: pointer; }
   #lochelp { margin: 0 12px 8px; font-size: 11.5px; color: #9fb3d9; line-height: 1.45; }
   #lochelp b { color: #ffbf2e; }
-  #count { margin: 0 12px 6px; font-size: 12px; color: #7e93b8; }
-  #list { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
+  #results { margin: 0 10px 6px; display: none; max-height: 230px; overflow-y: auto; }
+  #results .item { margin-bottom: 6px; }
   .item { background: #1a2540; border: 1px solid #2a3a5c; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
   .item:hover { border-color: #4f8cff; }
   .item.active { border-color: #ffbf2e; background: #2a2410; }
@@ -57,13 +57,12 @@
   <div id="main">
     <div id="sidebar">
       <input id="search" type="search" placeholder="Buscar producto… (ej. Kotex, Knorr)">
+      <div id="results"></div>
       <div id="locbox">
         <input id="locSearch" type="text" placeholder="Ubicación (ej. A2-05N)" autocomplete="off">
         <button id="btnLoc">Buscar</button>
       </div>
       <p id="lochelp">Ubicación: <b>letra</b> del pasillo + <b>número</b> de altura (1–3) + posición + lado <b>N</b> (arriba) o <b>S</b> (abajo). Ej: <b>A2-05N</b>. El pasillo se pinta de <b>amarillo</b>.</p>
-      <p id="count"></p>
-      <div id="list"></div>
     </div>
     <div id="view">
       <div id="canvas"></div>
@@ -434,8 +433,7 @@ let selected = -1;
 let camAnim = null;
 const detailEl = document.getElementById('detail');
 const msgEl = document.getElementById('msg');
-const listEl = document.getElementById('list');
-const countEl = document.getElementById('count');
+const resultsEl = document.getElementById('results');
 
 function animateCamera(toPos, toTarget) {
   camAnim = { fromPos: camera.position.clone(), toPos, fromTarget: controls.target.clone(), toTarget, t: 0 };
@@ -452,23 +450,33 @@ function showCell(code, moveCamera) {
   drawPath(code);
   if (moveCamera) focusCamera(pos);
 }
-function renderList(filter = '', aisleFilter = null, levelFilter = null) {
-  listEl.innerHTML = '';
-  let shown = 0;
-  PRODUCTS.forEach((p, i) => {
-    if (filter && !p.name.toLowerCase().includes(filter.toLowerCase())) return;
-    const loc = parseLoc(p.loc);
-    if (aisleFilter && loc.aisle !== aisleFilter) return;
-    if (levelFilter && loc.level !== levelFilter) return;
-    shown++;
+function renderResults(filter = '') {
+  resultsEl.innerHTML = '';
+  const q = filter.trim().toLowerCase();
+  if (!q) { resultsEl.style.display = 'none'; return; }
+  const matches = [];
+  for (let i = 0; i < PRODUCTS.length && matches.length < 8; i++) {
+    if (PRODUCTS[i].name.toLowerCase().includes(q)) matches.push(i);
+  }
+  if (!matches.length) {
+    resultsEl.innerHTML = '<p style="padding:10px;color:#9fb3d9">Sin resultados.</p>';
+    resultsEl.style.display = 'block';
+    return;
+  }
+  for (const i of matches) {
+    const p = PRODUCTS[i];
     const div = document.createElement('div');
-    div.className = 'item' + (i === selected ? ' active' : '');
+    div.className = 'item';
     div.innerHTML = `<b>${p.name}</b><small>${p.pack}</small><br><span class="loc">${p.loc}</span>`;
-    div.onclick = () => selectProduct(i, true);
-    listEl.appendChild(div);
-  });
-  if (!shown) listEl.innerHTML = '<p style="padding:10px;color:#9fb3d9">Sin resultados.</p>';
-  countEl.textContent = `Mostrando ${shown} de ${PRODUCTS.length} productos · 360 ubicaciones`;
+    div.onclick = () => { selectProduct(i, true); clearSearch(); };
+    resultsEl.appendChild(div);
+  }
+  resultsEl.style.display = 'block';
+}
+function clearSearch() {
+  document.getElementById('search').value = '';
+  resultsEl.innerHTML = '';
+  resultsEl.style.display = 'none';
 }
 function selectProduct(i, fromList) {
   if (selected >= 0) {
@@ -490,7 +498,6 @@ function selectProduct(i, fromList) {
     <span class="loc">${p.loc}</span><br>
     <button id="btnGo">Centrar en 3D</button>`;
   document.getElementById('btnGo').onclick = () => focusCamera(cellPos(p.loc));
-  renderList(document.getElementById('search').value);
 }
 function clearSelection(clearFilters = true) {
   if (selected >= 0) {
@@ -503,7 +510,7 @@ function clearSelection(clearFilters = true) {
   if (pathLine) { scene.remove(pathLine); pathLine.geometry.dispose(); pathLine = null; }
   detailEl.style.display = 'none';
   msgEl.style.display = 'none';
-  if (clearFilters) { highlightAisle(null); renderList(document.getElementById('search').value); }
+  if (clearFilters) highlightAisle(null);
 }
 function focusCell(code, moveCamera = true) {
   showCell(code, moveCamera);
@@ -531,13 +538,20 @@ function searchLocation(raw) {
     }
   } else {
     clearSelection(false);
-    renderList('', aisle, level);
     animateCamera(new THREE.Vector3(aisleZ(aisle) + 16, 18, aisleZ(aisle) + 26), new THREE.Vector3(0, 2, aisleZ(aisle)));
     msgEl.style.display = 'none';
   }
 }
 
-document.getElementById('search').addEventListener('input', e => renderList(e.target.value));
+document.getElementById('search').addEventListener('input', e => renderResults(e.target.value));
+document.getElementById('search').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const q = e.target.value.trim().toLowerCase();
+    if (!q) return;
+    const idx = PRODUCTS.findIndex(p => p.name.toLowerCase().includes(q));
+    if (idx >= 0) { selectProduct(idx, true); clearSearch(); }
+  }
+});
 document.getElementById('btnLoc').onclick = () => searchLocation(document.getElementById('locSearch').value);
 document.getElementById('locSearch').addEventListener('keydown', e => {
   if (e.key === 'Enter') searchLocation(e.target.value);
@@ -551,6 +565,7 @@ document.getElementById('btnReset').onclick = () => {
 };
 
 renderer.domElement.addEventListener('pointerdown', e => {
+  resultsEl.style.display = 'none';
   const r = renderer.domElement.getBoundingClientRect();
   pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
@@ -581,7 +596,6 @@ function loop() {
   controls.update();
   renderer.render(scene, camera);
 }
-renderList();
 loop();
 </script>
 </body>
